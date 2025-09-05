@@ -1,0 +1,182 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Admin — FunPay</title>
+  <!-- Tailwind Play CDN (for prototype only) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/admin/style.css">
+</head>
+<body class="bg-slate-900 text-slate-100">
+  <div id="root"></div>
+
+  <!-- React UMD -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script>
+  const e = React.createElement;
+  const {useState, useEffect} = React;
+
+  // simple fetch helper with JSON
+  async function api(path, method='GET', body=null){
+    const opts = {method, headers:{'Accept':'application/json'}};
+    if (body) { opts.body = JSON.stringify(body); opts.headers['Content-Type']='application/json'; }
+    const res = await fetch(path, opts);
+    const json = await res.json().catch(()=>({}));
+    return json;
+  }
+
+  /* --- Layout & Navigation --- */
+  function Sidebar({active, onNavigate, onLogout}){
+    return e('aside',{className:'w-64 bg-slate-800 h-screen p-4 flex flex-col'},
+      e('div', {className:'mb-6'}, e('h2',{className:'text-xl font-semibold'}, 'FunPay Admin')),
+      e('nav', {className:'flex-1'}, [
+        navLink('Dashboard','/','dashboard',active,onNavigate),
+        navLink('Providers','/providers','providers',active,onNavigate),
+        navLink('Tariffs','/tariffs','tariffs',active,onNavigate),
+        navLink('Currencies','/currencies','currencies',active,onNavigate),
+        navLink('Disputes','/disputes','disputes',active,onNavigate),
+        navLink('Users','/users','users',active,onNavigate),
+      ]),
+      e('div',null,
+        e('button',{className:'w-full mt-4 bg-red-600 text-white py-2 rounded', onClick:onLogout}, 'Logout')
+      )
+    );
+  }
+
+  function navLink(label, path, key, active, onNavigate){
+    const cls = 'block py-2 px-3 rounded ' + (active===key ? 'bg-slate-700 text-white':'text-slate-300 hover:bg-slate-700');
+    return e('a',{href:'#', key:key, className:cls, onClick:(e)=>{e.preventDefault(); onNavigate(path,key);} }, label);
+  }
+
+  /* --- Pages --- */
+
+  function Dashboard(){ 
+    const [stats, setStats] = useState(null);
+    useEffect(()=>{ api('/api/admin/stats').then(r=>setStats(r)); },[]);
+    return e('div',{className:'p-6'}, e('h1',{className:'text-2xl mb-4'}, 'Dashboard'),
+      stats ? e('div', {className:'grid grid-cols-3 gap-4'}, 
+        statCard('Users', stats.users||0),
+        statCard('Listings', stats.listings||0),
+        statCard('Orders', stats.orders||0)
+      ) : 'Loading...'
+    );
+  }
+
+  function statCard(title, value){
+    return e('div',{className:'bg-slate-800 p-4 rounded shadow'}, e('div',{className:'text-sm text-slate-400'}, title), e('div',{className:'text-2xl font-semibold'}, String(value)));
+  }
+
+  /* --- Generic CRUD components for Providers / Tariffs / Currencies / Disputes / Users --- */
+
+  function useItems(path){
+    const [items,setItems] = useState([]);
+    const [loading,setLoading] = useState(true);
+    async function load(){ setLoading(true); const res = await api(path); setItems(res.items||[]); setLoading(false); }
+    useEffect(()=>{ load(); },[]);
+    return {items, loading, load, setItems};
+  }
+
+  function ProvidersPage(){
+    const {items,loading,load,setItems} = useItems('/api/providers');
+    const [formOpen,setFormOpen] = useState(false);
+    const [form, setForm] = useState({name:'',driver:'',config:''});
+    async function create(){ await api('/api/providers','POST', {...form, enabled:1}); await load(); setForm({name:'',driver:'',config:''}); setFormOpen(false); }
+    return e('div',{className:'p-6'}, e('h1',{className:'text-2xl mb-4'}, 'Providers'),
+      e('div', {className:'mb-4'}, e('button',{className:'bg-blue-600 px-3 py-2 rounded', onClick:()=>setFormOpen(!formOpen)}, formOpen ? 'Close' : 'Add provider')),
+      formOpen ? e('div',{className:'mb-4 bg-slate-800 p-4 rounded'}, providerForm(form,setForm,create)) : null,
+      e('div',null, loading ? 'Loading...' : providersTable(items, load))
+    );
+  }
+
+  function providerForm(form,setForm,onSubmit){
+    return e('div',null,
+      input('Name', form.name, v=>setForm({...form,name:v})),
+      input('Driver', form.driver, v=>setForm({...form,driver:v})),
+      textarea('Config (JSON)', form.config, v=>setForm({...form,config:v})),
+      e('div', {className:'mt-3'}, e('button',{className:'bg-green-600 px-3 py-2 rounded', onClick:onSubmit}, 'Create'))
+    );
+  }
+
+  function providersTable(items, refresh){
+    return e('table',{className:'w-full text-left'}, e('thead',null, e('tr',null, e('th',null,'ID'), e('th',null,'Name'), e('th',null,'Driver'), e('th',null,'Enabled'))),
+      e('tbody',null, items.map(it=> e('tr',{key:it.id}, e('td',null,it.id), e('td',null,it.name), e('td',null,it.driver), e('td',null,it.enabled? 'Yes':'No'))))
+    );
+  }
+
+  function TariffsPage(){
+    const {items,loading,load} = useItems('/api/tariffs');
+    const [open,setOpen] = useState(false);
+    const [form,setForm] = useState({name:'',commission_percent:5,listing_limit:10});
+    async function create(){ await api('/api/tariffs','POST',form); await load(); setOpen(false); setForm({name:'',commission_percent:5,listing_limit:10}); }
+    return e('div',{className:'p-6'}, e('h1',{className:'text-2xl mb-4'}, 'Tariffs'),
+      e('div',{className:'mb-4'}, e('button',{className:'bg-blue-600 px-3 py-2 rounded', onClick:()=>setOpen(!open)}, open? 'Close':'Add tariff')),
+      open ? e('div',{className:'mb-4 bg-slate-800 p-4 rounded'}, input('Name',form.name,v=>setForm({...form,name:v})), input('Commission %',form.commission_percent,v=>setForm({...form,commission_percent:Number(v)})), input('Listing limit',form.listing_limit,v=>setForm({...form,listing_limit:Number(v)})), e('div',{className:'mt-3'}, e('button',{className:'bg-green-600 px-3 py-2 rounded', onClick:create}, 'Create'))): null,
+      loading ? 'Loading...' : e('table',{className:'w-full text-left'}, e('thead',null,e('tr',null,e('th',null,'ID'),e('th',null,'Name'),e('th',null,'Commission %'),e('th',null,'Limit'))), e('tbody',null, items.map(t=>e('tr',{key:t.id}, e('td',null,t.id), e('td',null,t.name), e('td',null,t.commission_percent), e('td',null,t.listing_limit)))))
+    );
+  }
+
+  function CurrenciesPage(){
+    const {items,loading,load} = useItems('/api/currencies');
+    const [code,setCode] = useState('USD'); const [rate,setRate] = useState(1.0);
+    async function add(){ await api('/api/currencies','POST',{code,rate_to_usd:rate}); await load(); setCode(''); setRate(1); }
+    return e('div',{className:'p-6'}, e('h1',{className:'text-2xl mb-4'}, 'Currencies'),
+      e('div',{className:'mb-4 flex gap-2'}, e('input',{value:code,onChange:e=>setCode(e.target.value.toUpperCase()),placeholder:'Code', className:'p-2 rounded bg-slate-800'}), e('input',{value:rate,onChange:e=>setRate(e.target.value),placeholder:'Rate to USD', className:'p-2 rounded bg-slate-800'}), e('button',{className:'bg-green-600 px-3 py-2 rounded', onClick:add}, 'Add')),
+      loading? 'Loading...' : e('table',{className:'w-full text-left'}, e('thead',null,e('tr',null,e('th',null,'Code'),e('th',null,'Rate'))), e('tbody',null, items.map(c=>e('tr',{key:c.code}, e('td',null,c.code), e('td',null,c.rate_to_usd)))))
+    );
+  }
+
+  function DisputesPage(){
+    const {items,loading,load} = useItems('/api/disputes');
+    return e('div',{className:'p-6'}, e('h1',{className:'text-2xl mb-4'}, 'Disputes'),
+      loading? 'Loading...' : e('table',{className:'w-full text-left'}, e('thead',null,e('tr',null,e('th',null,'ID'),e('th',null,'Order'),e('th',null,'Opened by'),e('th',null,'Status'))), e('tbody',null, items.map(d=>e('tr',{key:d.id}, e('td',null,d.id), e('td',null,d.order_id), e('td',null,d.opener), e('td',null,d.status)))))
+    );
+  }
+
+  function UsersPage(){
+    const {items,loading,load} = useItems('/api/admin/users');
+    return e('div',{className:'p-6'}, e('h1',{className:'text-2xl mb-4'}, 'Users'),
+      loading? 'Loading...' : e('table',{className:'w-full text-left'}, e('thead',null,e('tr',null,e('th',null,'ID'),e('th',null,'Email'),e('th',null,'Name'),e('th',null,'Role'))), e('tbody',null, items.map(u=>e('tr',{key:u.id}, e('td',null,u.id), e('td',null,u.email), e('td',null,u.name), e('td',null,u.role)))))
+    );
+  }
+
+  /* --- Top-level App with simple routing --- */
+  function App(){
+    const [active,setActive] = useState('dashboard');
+    const [route,setRoute] = useState('/');
+    const [user,setUser] = useState(null);
+
+    useEffect(()=>{
+      // noop
+    },[]);
+
+    async function handleNav(path,key){
+      setRoute(path); setActive(key);
+    }
+    async function logout(){
+      await fetch('/api/logout',{method:'POST'}).catch(()=>{}); window.location.href='/admin';
+    }
+    // Basic auth: attempt to call a small endpoint to ensure admin session - but for simplicity SPA starts with login
+    if(!user){
+      return e('div',{className:'min-h-screen flex'}, e('div',{className:'m-auto w-full max-w-xl'}, e(Login,{onLogin:setUser})));
+    }
+
+    // content area
+    let content = null;
+    if (active==='dashboard') content = e(Dashboard);
+    else if (active==='providers') content = e(ProvidersPage);
+    else if (active==='tariffs') content = e(TariffsPage);
+    else if (active==='currencies') content = e(CurrenciesPage);
+    else if (active==='disputes') content = e(DisputesPage);
+    else if (active==='users') content = e(UsersPage);
+
+    return e('div',{className:'min-h-screen flex'}, e(Sidebar,{active,onNavigate:handleNav,onLogout:logout}), e('main',{className:'flex-1 bg-slate-900'}, content));
+  }
+
+  // Render
+  ReactDOM.createRoot(document.getElementById('root')).render(e(App));
+  </script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+<?php require __DIR__ . '/partials/head.blade.php'; ?><main class='container'><div class='card'><h1>Welcome to FunPay prototype</h1><p>Use the catalog to browse listings.</p></div></main><?php require __DIR__ . '/partials/foot.blade.php'; ?>
